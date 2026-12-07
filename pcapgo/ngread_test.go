@@ -1880,6 +1880,35 @@ func TestNgTimestampResolution(t *testing.T) {
 	}
 }
 
+// Tests timestamps whose fraction of a second, times 1e9, does not fit in 64
+// bits.
+func TestNgTimestampFractionOver64Bits(t *testing.T) {
+	for _, test := range []struct {
+		tsresol uint8
+		want    time.Time
+	}{
+		{0x80 | 63, time.Unix(1, 999999999).UTC()}, // 2^-63
+		{19, time.Unix(1, 844674407).UTC()},        // 10^-19
+	} {
+		// SHB, IDB with if_tsresol, and an EPB at timestamp 2^64-1 with no data
+		file := ngMustDecode("0a0d0d0a1c0000004d3c2b1a01000000ffffffffffffffff1c000000" +
+			"0100000020000000010000000000000009000100000000000000000020000000" +
+			"060000002000000000000000ffffffffffffffff000000000000000020000000")
+		file[48] = test.tsresol
+		r, err := NewNgReader(bytes.NewReader(file), DefaultNgReaderOptions)
+		if err != nil {
+			t.Fatalf("tsresol %#02x: init reader failed: %v", test.tsresol, err)
+		}
+		_, ci, err := r.ReadPacketData()
+		if err != nil {
+			t.Fatalf("tsresol %#02x: read packet failed: %v", test.tsresol, err)
+		}
+		if !ci.Timestamp.Equal(test.want) {
+			t.Errorf("tsresol %#02x: timestamp = %v, want %v", test.tsresol, ci.Timestamp, test.want)
+		}
+	}
+}
+
 func TestNgFileReadGzipPacket(t *testing.T) {
 	test := []byte{
 		0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00,
